@@ -83,7 +83,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo install --locked cargo-about --version 0.9.3
+          cargo install --locked cargo-about --version 0.9.3 --features cli
           echo "${CARGO_HOME:-$HOME/.cargo}/bin" >> "$GITHUB_PATH"
       - name: Build and archive
         run: mise run package-native ${{ matrix.preset }}
