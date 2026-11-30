@@ -1,0 +1,39 @@
+name: Ham2K lock macOS x64
+
+# Writes the macos-x64 entries of .config/mise.lock, which upstream's runners
+# never need and the engine release's Intel Mac runners do: their bootstrap
+# installs in locked mode. Run by hand, then commit the uploaded lock file.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lock:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          version: 2026.10.24
+          cache: false
+          install: false
+      - name: Lock macos-x64
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mise trust --all
+          mise lock --platform macos-x64
+          git diff --stat
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mise-lock
+          path: .config/mise.lock
+          if-no-files-found: error

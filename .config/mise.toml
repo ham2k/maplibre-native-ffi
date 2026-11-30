@@ -27,6 +27,8 @@ lockfile_platforms = [
   "linux-x64",
   "linux-arm64",
   "macos-arm64",
+  # Ham2K's engine release builds Apple targets on Intel Mac runners.
+  "macos-x64",
   "windows-x64",
   "windows-arm64",
 ]
