@@ -68,6 +68,16 @@ jobs:
         with:
           zig: skip
           gradle: "false"
+      # The build lists the Rust crates' notices with cargo-about, which
+      # publishes no Intel Mac binary for mise to install, so those runners
+      # build it, at the version .config/mise.toml pins.
+      - name: Build cargo-about on an Intel Mac
+        if: runner.os == 'macOS' && runner.arch == 'X64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo install --locked cargo-about --version 0.9.3
+          echo "${CARGO_HOME:-$HOME/.cargo}/bin" >> "$GITHUB_PATH"
       - name: Build and archive
         run: mise run package-native ${{ matrix.preset }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
