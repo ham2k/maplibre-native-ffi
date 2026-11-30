@@ -1,0 +1,106 @@
+name: Ham2K engine release
+
+# Builds the C library for the targets Ham2K Logger ships on, with
+# patches/mln-rs applied as every build here applies them, and publishes the
+# archives and their index as a GitHub release that the app's copy of the Dart
+# binding pins. Run by hand, from the halo branch, with a new halo-* tag;
+# upstream's release workflow takes v* tags only, so it never fires for one.
+#
+# GitHub's own runners stand in for upstream's Blacksmith ones, and the build
+# runs without upstream's compiler cache, whose secrets this repository does
+# not hold.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, such as halo-79dee41-1
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: halo-engine
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build / ${{ matrix.preset }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { preset: macos-arm64, runner: macos-26 }
+          - { preset: macos-x64, runner: macos-26 }
+          - { preset: ios-arm64, runner: macos-26 }
+          - { preset: ios-simulator-arm64, runner: macos-26 }
+          - { preset: android-arm64, runner: ubuntu-24.04 }
+          - { preset: android-x64, runner: ubuntu-24.04 }
+          - { preset: linux-gnu-x64, runner: ubuntu-24.04 }
+          - { preset: windows-x64, runner: windows-2025 }
+    steps:
+      - name: Refuse a tag that is not new
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" == halo-* ]] || { echo "the tag must start with halo-" >&2; exit 1; }
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "release $TAG already exists" >&2
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up CI dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          zig: skip
+          gradle: "false"
+      - name: Build and archive
+        run: mise run package-native ${{ matrix.preset }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine-${{ matrix.preset }}
+          path: build/packages/native/dist/maplibre-native-c-${{ matrix.preset }}.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: release
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: engine-*
+          path: dist
+          merge-multiple: true
+      - name: Write the index and checksums
+        run: |
+          set -euo pipefail
+          python3 tools/halo/release_index.py dist "$TAG" > dist/maplibre-native-c-artifacts.json
+          (cd dist && sha256sum *.tar.gz maplibre-native-c-artifacts.json > SHA256SUMS)
+      - name: Publish the release
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "$TAG" \
+            --latest=false \
+            --notes "The MapLibre Native C library as Ham2K Logger builds it: maplibre-native-ffi at ${GITHUB_SHA::9} with patches/mln-rs applied. Built by ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}."

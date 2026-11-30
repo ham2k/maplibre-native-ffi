@@ -1,0 +1,768 @@
+Shade and backlight the globe from the style, under its labels.
+
+A globe-shading root property, outside the style spec, for a light fixed to
+the screen: a highlight toward it, a shadow eased in away from it, and a glow
+around the disc. It draws before the first symbol layer, so labels keep their
+contrast, and only on the globe, fading out with the projection's transition.
+Metal only.
+
+Ham2K Logger sends it with every style, so its builds of the library carry
+this patch.
+
+diff --git a/crates/mln_gfx/src/shaders/programs.rs b/crates/mln_gfx/src/shaders/programs.rs
+index cb19b8f20..82d2a4be7 100644
+--- a/crates/mln_gfx/src/shaders/programs.rs
++++ b/crates/mln_gfx/src/shaders/programs.rs
+@@ -20,21 +20,22 @@ use crate::shaders::shader_defines::{
+     ID_FILL_EXTRUSION_POS_VERTEX_ATTRIBUTE, ID_FILL_IMAGE_TEXTURE, ID_FILL_OPACITY_VERTEX_ATTRIBUTE,
+     ID_FILL_OUTLINE_COLOR_VERTEX_ATTRIBUTE, ID_FILL_OUTLINE_END_ATTRIBUTE, ID_FILL_OUTLINE_POS_ATTRIBUTE,
+     ID_FILL_PATTERN_FROM_VERTEX_ATTRIBUTE, ID_FILL_PATTERN_TO_VERTEX_ATTRIBUTE, ID_FILL_POS_VERTEX_ATTRIBUTE,
+-    ID_GLOBE_DEPTH_POS_VERTEX_ATTRIBUTE, ID_HEATMAP_COLOR_RAMP_TEXTURE, ID_HEATMAP_IMAGE_TEXTURE,
+-    ID_HEATMAP_POS_VERTEX_ATTRIBUTE, ID_HEATMAP_RADIUS_VERTEX_ATTRIBUTE, ID_HEATMAP_WEIGHT_VERTEX_ATTRIBUTE,
+-    ID_HILLSHADE_IMAGE_TEXTURE, ID_HILLSHADE_POS_VERTEX_ATTRIBUTE, ID_HILLSHADE_TEXTURE_POS_VERTEX_ATTRIBUTE,
+-    ID_LAYER_COMPOSITE_BACKDROP_TEXTURE, ID_LAYER_COMPOSITE_IMAGE_TEXTURE, ID_LAYER_COMPOSITE_POS_VERTEX_ATTRIBUTE,
+-    ID_LINE_BLUR_VERTEX_ATTRIBUTE, ID_LINE_COLOR_VERTEX_ATTRIBUTE, ID_LINE_DASH_TEXTURE,
+-    ID_LINE_DASHARRAY_VERTEX_ATTRIBUTE, ID_LINE_DATA_VERTEX_ATTRIBUTE, ID_LINE_FLOOR_WIDTH_VERTEX_ATTRIBUTE,
+-    ID_LINE_GAP_WIDTH_VERTEX_ATTRIBUTE, ID_LINE_IMAGE_TEXTURE, ID_LINE_OFFSET_VERTEX_ATTRIBUTE,
+-    ID_LINE_OPACITY_VERTEX_ATTRIBUTE, ID_LINE_PATTERN_FROM_VERTEX_ATTRIBUTE, ID_LINE_PATTERN_TO_VERTEX_ATTRIBUTE,
+-    ID_LINE_POS_NORMAL_VERTEX_ATTRIBUTE, ID_LINE_WIDTH_VERTEX_ATTRIBUTE, ID_RASTER_IMAGE0_TEXTURE,
+-    ID_RASTER_IMAGE1_TEXTURE, ID_RASTER_POS_VERTEX_ATTRIBUTE, ID_RASTER_TEXTURE_POS_VERTEX_ATTRIBUTE,
+-    ID_SKY_POS_VERTEX_ATTRIBUTE, ID_SYMBOL_COLOR_ATTRIBUTE, ID_SYMBOL_DATA_ATTRIBUTE, ID_SYMBOL_FADE_OPACITY_ATTRIBUTE,
+-    ID_SYMBOL_HALO_BLUR_ATTRIBUTE, ID_SYMBOL_HALO_COLOR_ATTRIBUTE, ID_SYMBOL_HALO_WIDTH_ATTRIBUTE,
+-    ID_SYMBOL_HEIGHT_OFFSET_ATTRIBUTE, ID_SYMBOL_IMAGE_ICON_TEXTURE, ID_SYMBOL_IMAGE_TEXTURE,
+-    ID_SYMBOL_OPACITY_ATTRIBUTE, ID_SYMBOL_PIXEL_OFFSET_ATTRIBUTE, ID_SYMBOL_POS_OFFSET_ATTRIBUTE,
+-    ID_SYMBOL_PROJECTED_POS_ATTRIBUTE, ID_SYMBOL_TEX_ORIGIN_ATTRIBUTE,
++    ID_GLOBE_DEPTH_POS_VERTEX_ATTRIBUTE, ID_GLOBE_SHADING_POS_VERTEX_ATTRIBUTE, ID_HEATMAP_COLOR_RAMP_TEXTURE,
++    ID_HEATMAP_IMAGE_TEXTURE, ID_HEATMAP_POS_VERTEX_ATTRIBUTE, ID_HEATMAP_RADIUS_VERTEX_ATTRIBUTE,
++    ID_HEATMAP_WEIGHT_VERTEX_ATTRIBUTE, ID_HILLSHADE_IMAGE_TEXTURE, ID_HILLSHADE_POS_VERTEX_ATTRIBUTE,
++    ID_HILLSHADE_TEXTURE_POS_VERTEX_ATTRIBUTE, ID_LAYER_COMPOSITE_BACKDROP_TEXTURE, ID_LAYER_COMPOSITE_IMAGE_TEXTURE,
++    ID_LAYER_COMPOSITE_POS_VERTEX_ATTRIBUTE, ID_LINE_BLUR_VERTEX_ATTRIBUTE, ID_LINE_COLOR_VERTEX_ATTRIBUTE,
++    ID_LINE_DASH_TEXTURE, ID_LINE_DASHARRAY_VERTEX_ATTRIBUTE, ID_LINE_DATA_VERTEX_ATTRIBUTE,
++    ID_LINE_FLOOR_WIDTH_VERTEX_ATTRIBUTE, ID_LINE_GAP_WIDTH_VERTEX_ATTRIBUTE, ID_LINE_IMAGE_TEXTURE,
++    ID_LINE_OFFSET_VERTEX_ATTRIBUTE, ID_LINE_OPACITY_VERTEX_ATTRIBUTE, ID_LINE_PATTERN_FROM_VERTEX_ATTRIBUTE,
++    ID_LINE_PATTERN_TO_VERTEX_ATTRIBUTE, ID_LINE_POS_NORMAL_VERTEX_ATTRIBUTE, ID_LINE_WIDTH_VERTEX_ATTRIBUTE,
++    ID_RASTER_IMAGE0_TEXTURE, ID_RASTER_IMAGE1_TEXTURE, ID_RASTER_POS_VERTEX_ATTRIBUTE,
++    ID_RASTER_TEXTURE_POS_VERTEX_ATTRIBUTE, ID_SKY_POS_VERTEX_ATTRIBUTE, ID_SYMBOL_COLOR_ATTRIBUTE,
++    ID_SYMBOL_DATA_ATTRIBUTE, ID_SYMBOL_FADE_OPACITY_ATTRIBUTE, ID_SYMBOL_HALO_BLUR_ATTRIBUTE,
++    ID_SYMBOL_HALO_COLOR_ATTRIBUTE, ID_SYMBOL_HALO_WIDTH_ATTRIBUTE, ID_SYMBOL_HEIGHT_OFFSET_ATTRIBUTE,
++    ID_SYMBOL_IMAGE_ICON_TEXTURE, ID_SYMBOL_IMAGE_TEXTURE, ID_SYMBOL_OPACITY_ATTRIBUTE,
++    ID_SYMBOL_PIXEL_OFFSET_ATTRIBUTE, ID_SYMBOL_POS_OFFSET_ATTRIBUTE, ID_SYMBOL_PROJECTED_POS_ATTRIBUTE,
++    ID_SYMBOL_TEX_ORIGIN_ATTRIBUTE,
+ };
+ 
+ const fn property(name: &'static str, attribute: usize) -> Property {
+@@ -660,6 +661,15 @@ pub static ATMOSPHERE: Program = Program {
+     properties: &[],
+ };
+ 
++/// The light over the globe's disc, which draws under the symbol layers.
++pub static GLOBE_SHADING: Program = Program {
++    name: "GlobeShadingShader",
++    attributes: &[(ID_GLOBE_SHADING_POS_VERTEX_ATTRIBUTE, Short2)],
++    instance_attributes: &[],
++    textures: &[],
++    properties: &[],
++};
++
+ /// A layer drawn into a texture, composited onto the frame.
+ pub static LAYER_COMPOSITE: Program = Program {
+     name: "LayerCompositeShader",
+diff --git a/crates/mln_gfx/src/shaders/shader_defines.rs b/crates/mln_gfx/src/shaders/shader_defines.rs
+index 51d430294..0177419fe 100644
+--- a/crates/mln_gfx/src/shaders/shader_defines.rs
++++ b/crates/mln_gfx/src/shaders/shader_defines.rs
+@@ -156,6 +156,9 @@ pub const ID_ATMOSPHERE_PROPS_UBO: usize = DRAWABLE_RESERVED_UBO_COUNT; // packe
+ pub const ATMOSPHERE_LAYER_UBO_COUNT: usize = ID_ATMOSPHERE_PROPS_UBO + 1;
+ pub const ID_SKY_POS_VERTEX_ATTRIBUTE: usize = 0;
+ pub const ID_ATMOSPHERE_POS_VERTEX_ATTRIBUTE: usize = 0;
++pub const ID_GLOBE_SHADING_PROPS_UBO: usize = DRAWABLE_RESERVED_UBO_COUNT; // packed
++pub const GLOBE_SHADING_LAYER_UBO_COUNT: usize = ID_GLOBE_SHADING_PROPS_UBO + 1;
++pub const ID_GLOBE_SHADING_POS_VERTEX_ATTRIBUTE: usize = 0;
+ 
+ pub const ID_HEATMAP_DRAWABLE_UBO: usize = ID_DRAWABLE_RESERVED_VERTEX_ONLY_UBO; // SSBO
+ pub(crate) const HEATMAP_LAYER_SSBO_COUNT: usize = DRAWABLE_RESERVED_UBO_COUNT;
+diff --git a/crates/mln_gfx/src/shaders/sky_ubo.rs b/crates/mln_gfx/src/shaders/sky_ubo.rs
+index 7d76e28bd..75fb5a278 100644
+--- a/crates/mln_gfx/src/shaders/sky_ubo.rs
++++ b/crates/mln_gfx/src/shaders/sky_ubo.rs
+@@ -28,3 +28,22 @@ pub struct AtmospherePropsUBO {
+     /* 96 */
+ }
+ const _: () = assert!(size_of::<AtmospherePropsUBO>() == 6 * 16);
++
++/// The globe shading properties uniform block (80 bytes). `disc` is the
++/// globe's center in NDC, its radius in framebuffer pixels and the shading's
++/// opacity; `gradient` the gradient's center from the disc's, in disc radii
++/// with y down, and its radius; `stops` the highlight's end and the shadow's
++/// start, as fractions of the gradient's radius, and the framebuffer's size;
++/// `opacities` the highlight's and the shadow's, and the glow's width in disc
++/// radii; `glow` the glow's premultiplied color.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
++#[repr(C, align(16))]
++pub struct GlobeShadingPropsUBO {
++    /*  0 */ pub disc: [f32; 4],
++    /* 16 */ pub gradient: [f32; 4],
++    /* 32 */ pub stops: [f32; 4],
++    /* 48 */ pub opacities: [f32; 4],
++    /* 64 */ pub glow: [f32; 4],
++    /* 80 */
++}
++const _: () = assert!(size_of::<GlobeShadingPropsUBO>() == 5 * 16);
+diff --git a/crates/mln_mtl/src/shaders/msl_compile_test.rs b/crates/mln_mtl/src/shaders/msl_compile_test.rs
+index 9b22786d9..7c635bee4 100644
+--- a/crates/mln_mtl/src/shaders/msl_compile_test.rs
++++ b/crates/mln_mtl/src/shaders/msl_compile_test.rs
+@@ -98,8 +98,11 @@ fn defines<'a>(overdraw: bool, globe: bool, uniforms: impl IntoIterator<Item = &
+ /// inspector, which counts its draws.
+ #[test]
+ fn every_layer_program_shows_the_overdraw_inspector() {
+-    use mln_gfx::shaders::programs::{ATMOSPHERE, CLIPPING_MASK, COLLISION_BOX, COLLISION_CIRCLE, GLOBE_DEPTH, SKY};
+-    let not_layers = [&CLIPPING_MASK, &COLLISION_BOX, &COLLISION_CIRCLE, &GLOBE_DEPTH, &SKY, &ATMOSPHERE];
++    use mln_gfx::shaders::programs::{
++        ATMOSPHERE, CLIPPING_MASK, COLLISION_BOX, COLLISION_CIRCLE, GLOBE_DEPTH, GLOBE_SHADING, SKY,
++    };
++    let not_layers =
++        [&CLIPPING_MASK, &COLLISION_BOX, &COLLISION_CIRCLE, &GLOBE_DEPTH, &SKY, &ATMOSPHERE, &GLOBE_SHADING];
+     for &(program, source) in BUILT_INS {
+         if !not_layers.contains(&program) {
+             assert!(full_source(source).contains("OVERDRAW_INSPECTOR"), "{}", program.name);
+@@ -169,6 +172,7 @@ fn ubo_ids(program: &Program, source: &ShaderSource) -> Vec<(&'static str, usize
+     ];
+     let (layer, count): (&[(&str, usize)], &str) = match program.name {
+         "AtmosphereShader" => (&[("idAtmospherePropsUBO", ID_ATMOSPHERE_PROPS_UBO)], "atmosphereUBOCount"),
++        "GlobeShadingShader" => (&[("idGlobeShadingPropsUBO", ID_GLOBE_SHADING_PROPS_UBO)], "globeShadingUBOCount"),
+         "BackgroundShader" | "BackgroundPatternShader" => (
+             &[
+                 ("idBackgroundDrawableUBO", ID_BACKGROUND_DRAWABLE_UBO),
+@@ -305,6 +309,7 @@ const UBO_SIZES: &[(&str, usize)] = &[
+     ("ProjectionUBO", size_of::<layer_ubo::ProjectionUBO>()),
+     ("SkyPropsUBO", size_of::<sky_ubo::SkyPropsUBO>()),
+     ("AtmospherePropsUBO", size_of::<sky_ubo::AtmospherePropsUBO>()),
++    ("GlobeShadingPropsUBO", size_of::<sky_ubo::GlobeShadingPropsUBO>()),
+     ("BackgroundDrawableUBO", size_of::<background_layer_ubo::BackgroundDrawableUBO>()),
+     ("BackgroundPropsUBO", size_of::<background_layer_ubo::BackgroundPropsUBO>()),
+     ("BackgroundPatternDrawableUBO", size_of::<background_layer_ubo::BackgroundPatternDrawableUBO>()),
+diff --git a/crates/mln_mtl/src/shaders/msl_sources.rs b/crates/mln_mtl/src/shaders/msl_sources.rs
+index 6a374e054..4f5cb6b88 100644
+--- a/crates/mln_mtl/src/shaders/msl_sources.rs
++++ b/crates/mln_mtl/src/shaders/msl_sources.rs
+@@ -435,6 +435,72 @@ half4 fragment fragmentMain(
+ ",
+ };
+ 
++pub(crate) const GLOBE_SHADING_SHADER: MslShaderSource = MslShaderSource {
++    vertex_main_function: r"vertexMain",
++    fragment_main_function: r"fragmentMain",
++    prelude: r"
++
++enum {
++    idGlobeShadingPropsUBO = drawableReservedUBOCount,
++    globeShadingUBOCount
++};
++
++struct alignas(16) GlobeShadingPropsUBO {
++    float4 disc;
++    float4 gradient;
++    float4 stops;
++    float4 opacities;
++    float4 glow;
++};
++
++",
++    source: r"
++
++struct GlobeShadingVertexStage {
++    short2 position [[attribute(0)]];
++};
++
++struct GlobeShadingFragmentStage {
++    float4 position [[position, invariant]];
++    float2 ndc;
++};
++
++GlobeShadingFragmentStage vertex vertexMain(
++    GlobeShadingVertexStage in [[stage_in]],
++    device const GlobeShadingPropsUBO& shading [[buffer(idGlobeShadingPropsUBO)]]) {
++    const float2 pos = float2(in.position);
++    return {
++        .position = float4(pos, 0.5, 1.0),
++        .ndc = pos,
++    };
++}
++
++// A white highlight that fades out from the gradient's center, over a black
++// shadow that eases in quadratically toward its edge, inside the disc; and
++// outside it, where the map leaves the frame clear, a glow that fades out
++// quadratically from the disc's edge, so it shows behind the globe.
++half4 fragment fragmentMain(
++    GlobeShadingFragmentStage in [[stage_in]],
++    device const GlobeShadingPropsUBO& shading [[buffer(idGlobeShadingPropsUBO)]]) {
++    const float2 size = shading.stops.zw;
++    const float2 offset = (in.ndc - shading.disc.xy) * 0.5 * size * float2(1.0, -1.0);
++    const float radius = shading.disc.z;
++    const float coverage = saturate(radius - length(offset) + 0.5);
++    const float beyond = saturate((length(offset) - radius) / max(radius * shading.opacities.z, 1e-6));
++    const float4 glow = shading.glow * (1.0 - beyond) * (1.0 - beyond) * (1.0 - coverage);
++    if (coverage <= 0.0) {
++        return half4(glow * shading.disc.w);
++    }
++    const float t = length(offset / radius - shading.gradient.xy) / shading.gradient.z;
++    const float highlight = shading.opacities.x * saturate(1.0 - t / max(shading.stops.x, 1e-6));
++    const float ramp = saturate((t - shading.stops.y) / max(1.0 - shading.stops.y, 1e-6));
++    const float shadow = shading.opacities.y * ramp * ramp;
++    const float alpha = highlight + shadow * (1.0 - highlight);
++    return half4((float4(float3(highlight), alpha) * coverage + glow) * shading.disc.w);
++}
++",
++};
++
+ pub(crate) const BACKGROUND_PATTERN_SHADER: MslShaderSource = MslShaderSource {
+     vertex_main_function: r"vertexMain",
+     fragment_main_function: r"fragmentMain",
+diff --git a/crates/mln_mtl/src/shaders/shader_source.rs b/crates/mln_mtl/src/shaders/shader_source.rs
+index 794e2a614..8938dfdd1 100644
+--- a/crates/mln_mtl/src/shaders/shader_source.rs
++++ b/crates/mln_mtl/src/shaders/shader_source.rs
+@@ -11,10 +11,10 @@ use mln_gfx::shaders::programs;
+ use mln_gfx::shaders::shader_defines::{
+     ATMOSPHERE_LAYER_UBO_COUNT, BACKGROUND_UBO_COUNT, CIRCLE_LAYER_UBO_COUNT, COLLISION_UBO_COUNT,
+     COLOR_RELIEF_LAYER_UBO_COUNT, DRAWABLE_RESERVED_UBO_COUNT, FILL_EXTRUSION_LAYER_UBO_COUNT, FILL_LAYER_UBO_COUNT,
+-    HEATMAP_LAYER_UBO_COUNT, HILLSHADE_LAYER_UBO_COUNT, ID_ATMOSPHERE_POS_VERTEX_ATTRIBUTE,
+-    ID_BACKGROUND_IMAGE_TEXTURE, ID_BACKGROUND_POS_VERTEX_ATTRIBUTE, ID_CIRCLE_BLUR_VERTEX_ATTRIBUTE,
+-    ID_CIRCLE_COLOR_VERTEX_ATTRIBUTE, ID_CIRCLE_OPACITY_VERTEX_ATTRIBUTE, ID_CIRCLE_POS_VERTEX_ATTRIBUTE,
+-    ID_CIRCLE_RADIUS_VERTEX_ATTRIBUTE, ID_CIRCLE_STROKE_COLOR_VERTEX_ATTRIBUTE,
++    GLOBE_SHADING_LAYER_UBO_COUNT, HEATMAP_LAYER_UBO_COUNT, HILLSHADE_LAYER_UBO_COUNT,
++    ID_ATMOSPHERE_POS_VERTEX_ATTRIBUTE, ID_BACKGROUND_IMAGE_TEXTURE, ID_BACKGROUND_POS_VERTEX_ATTRIBUTE,
++    ID_CIRCLE_BLUR_VERTEX_ATTRIBUTE, ID_CIRCLE_COLOR_VERTEX_ATTRIBUTE, ID_CIRCLE_OPACITY_VERTEX_ATTRIBUTE,
++    ID_CIRCLE_POS_VERTEX_ATTRIBUTE, ID_CIRCLE_RADIUS_VERTEX_ATTRIBUTE, ID_CIRCLE_STROKE_COLOR_VERTEX_ATTRIBUTE,
+     ID_CIRCLE_STROKE_OPACITY_VERTEX_ATTRIBUTE, ID_CIRCLE_STROKE_WIDTH_VERTEX_ATTRIBUTE,
+     ID_CLIPPING_MASK_POS_VERTEX_ATTRIBUTE, ID_COLLISION_ANCHOR_POS_VERTEX_ATTRIBUTE,
+     ID_COLLISION_EXTRUDE_VERTEX_ATTRIBUTE, ID_COLLISION_HEIGHT_OFFSET_VERTEX_ATTRIBUTE,
+@@ -29,10 +29,10 @@ use mln_gfx::shaders::shader_defines::{
+     ID_FILL_EXTRUSION_POS_VERTEX_ATTRIBUTE, ID_FILL_IMAGE_TEXTURE, ID_FILL_OPACITY_VERTEX_ATTRIBUTE,
+     ID_FILL_OUTLINE_COLOR_VERTEX_ATTRIBUTE, ID_FILL_OUTLINE_END_ATTRIBUTE, ID_FILL_OUTLINE_POS_ATTRIBUTE,
+     ID_FILL_PATTERN_FROM_VERTEX_ATTRIBUTE, ID_FILL_PATTERN_TO_VERTEX_ATTRIBUTE, ID_FILL_POS_VERTEX_ATTRIBUTE,
+-    ID_GLOBE_DEPTH_POS_VERTEX_ATTRIBUTE, ID_HEATMAP_COLOR_RAMP_TEXTURE, ID_HEATMAP_IMAGE_TEXTURE,
+-    ID_HEATMAP_POS_VERTEX_ATTRIBUTE, ID_HEATMAP_RADIUS_VERTEX_ATTRIBUTE, ID_HEATMAP_TEXTURE_PROPS_UBO,
+-    ID_HEATMAP_WEIGHT_VERTEX_ATTRIBUTE, ID_HILLSHADE_IMAGE_TEXTURE, ID_HILLSHADE_POS_VERTEX_ATTRIBUTE,
+-    ID_HILLSHADE_PREPARE_TILE_PROPS_UBO, ID_HILLSHADE_TEXTURE_POS_VERTEX_ATTRIBUTE,
++    ID_GLOBE_DEPTH_POS_VERTEX_ATTRIBUTE, ID_GLOBE_SHADING_POS_VERTEX_ATTRIBUTE, ID_HEATMAP_COLOR_RAMP_TEXTURE,
++    ID_HEATMAP_IMAGE_TEXTURE, ID_HEATMAP_POS_VERTEX_ATTRIBUTE, ID_HEATMAP_RADIUS_VERTEX_ATTRIBUTE,
++    ID_HEATMAP_TEXTURE_PROPS_UBO, ID_HEATMAP_WEIGHT_VERTEX_ATTRIBUTE, ID_HILLSHADE_IMAGE_TEXTURE,
++    ID_HILLSHADE_POS_VERTEX_ATTRIBUTE, ID_HILLSHADE_PREPARE_TILE_PROPS_UBO, ID_HILLSHADE_TEXTURE_POS_VERTEX_ATTRIBUTE,
+     ID_LAYER_COMPOSITE_BACKDROP_TEXTURE, ID_LAYER_COMPOSITE_IMAGE_TEXTURE, ID_LAYER_COMPOSITE_POS_VERTEX_ATTRIBUTE,
+     ID_LINE_BLUR_VERTEX_ATTRIBUTE, ID_LINE_COLOR_VERTEX_ATTRIBUTE, ID_LINE_DASH_TEXTURE,
+     ID_LINE_DASHARRAY_VERTEX_ATTRIBUTE, ID_LINE_DATA_VERTEX_ATTRIBUTE, ID_LINE_FLOOR_WIDTH_VERTEX_ATTRIBUTE,
+@@ -94,6 +94,7 @@ pub(crate) struct ShaderSource {
+ // The number of UBOs each shader binds before its vertex buffers, for the
+ // shaders whose count shader_defines.rs doesn't name.
+ const ATMOSPHERE_UBO_COUNT: usize = ATMOSPHERE_LAYER_UBO_COUNT;
++const GLOBE_SHADING_UBO_COUNT: usize = GLOBE_SHADING_LAYER_UBO_COUNT;
+ const CIRCLE_UBO_COUNT: usize = CIRCLE_LAYER_UBO_COUNT;
+ const CLIPPING_MASK_UBO_COUNT: usize = DRAWABLE_RESERVED_UBO_COUNT;
+ const COLOR_RELIEF_UBO_COUNT: usize = COLOR_RELIEF_LAYER_UBO_COUNT;
+@@ -429,6 +430,9 @@ const ATMOSPHERE_ATTRIBUTES: &[AttributeInfo] =
+     &[attr(0, Short2, ATMOSPHERE_UBO_COUNT, ID_ATMOSPHERE_POS_VERTEX_ATTRIBUTE)];
+ shader_source!(SKY_SHADER, SKY_ATTRIBUTES, &[]);
+ shader_source!(ATMOSPHERE_SHADER, ATMOSPHERE_ATTRIBUTES, &[]);
++const GLOBE_SHADING_ATTRIBUTES: &[AttributeInfo] =
++    &[attr(0, Short2, GLOBE_SHADING_UBO_COUNT, ID_GLOBE_SHADING_POS_VERTEX_ATTRIBUTE)];
++shader_source!(GLOBE_SHADING_SHADER, GLOBE_SHADING_ATTRIBUTES, &[]);
+ 
+ // The layout vertex (`SymbolLayoutVertex`), the dynamic vertex
+ // (`projected_pos`), the opacity vertex (`fade_opacity`) and the interleaved
+@@ -528,6 +532,7 @@ pub(crate) static BUILT_INS: &[(&Program, &ShaderSource)] = &[
+     (&programs::SYMBOL_TEXT_AND_ICON, &SYMBOL_TEXT_AND_ICON_SHADER),
+     (&programs::SKY, &SKY_SHADER),
+     (&programs::ATMOSPHERE, &ATMOSPHERE_SHADER),
++    (&programs::GLOBE_SHADING, &GLOBE_SHADING_SHADER),
+     (&programs::GLOBE_DEPTH, &GLOBE_DEPTH_SHADER),
+     (&programs::LAYER_COMPOSITE, &LAYER_COMPOSITE_SHADER),
+ ];
+diff --git a/crates/mln_renderer/src/frame.rs b/crates/mln_renderer/src/frame.rs
+index c442ad6c1..e336409a6 100644
+--- a/crates/mln_renderer/src/frame.rs
++++ b/crates/mln_renderer/src/frame.rs
+@@ -25,6 +25,7 @@ pub(crate) struct Frame {
+     pub(crate) debug_options: MapDebugOptions,
+     pub(crate) light: EvaluatedLight,
+     pub(crate) sky: Option<EvaluatedSky>,
++    pub(crate) globe_shading: Option<std::sync::Arc<mln_style::globe_shading::GlobeShading>>,
+     /// Whether a layer draws in the 3D pass.
+     pub(crate) has_3d: bool,
+     /// The number of the frame's layers above its lowest 3D layer, which
+@@ -61,6 +62,7 @@ impl Frame {
+             debug_options,
+             light: EvaluatedLight::default(),
+             sky: None,
++            globe_shading: None,
+             has_3d: false,
+             opaque_pass_cutoff: 0,
+             background_color: Color::new_unchecked(0.0, 0.0, 0.0, 0.0),
+diff --git a/crates/mln_renderer/src/globe_shading_pass.rs b/crates/mln_renderer/src/globe_shading_pass.rs
+new file mode 100644
+index 000000000..afcc2b057
+--- /dev/null
++++ b/crates/mln_renderer/src/globe_shading_pass.rs
+@@ -0,0 +1,111 @@
++use mln_gfx::color_mode::ColorMode;
++use mln_gfx::cull_face_mode::CullFaceMode;
++use mln_gfx::gpu::{Gpu, ShaderKey};
++use mln_gfx::projection_variant::ProjectionVariant;
++use mln_gfx::shaders::programs;
++use mln_gfx::shaders::segment::SegmentBase;
++use mln_gfx::shaders::shader_defines::{ID_GLOBE_SHADING_POS_VERTEX_ATTRIBUTE, ID_GLOBE_SHADING_PROPS_UBO};
++use mln_gfx::shaders::sky_ubo::GlobeShadingPropsUBO;
++use mln_gfx::{AttributeDataType, DrawMode};
++use mln_map_types::View;
++use mln_style::globe_shading::GlobeShading;
++use mln_util::identity::SimpleIdentity;
++use mln_util::size::Size;
++
++use crate::draw::{DrawGeometry, DrawObjects, Textures, raw_vertices};
++use crate::gfx::context::Context;
++use crate::gfx::indexes::DrawIndexes;
++use crate::gfx::vertex_attribute::Uniforms;
++use crate::layer_drawing::{DrawDepth, FrameDraw, SingleDraw};
++use crate::render_static_data::RenderStaticData;
++use crate::tile_matrix::bind_no_projection;
++
++/// Draws the style's `globe-shading` over the globe's disc, between the
++/// layers below the first symbol layer and the symbol layers, so labels keep
++/// their contrast.
++#[derive(Default)]
++pub(crate) struct GlobeShadingPass {
++    draw: Option<SingleDraw>,
++}
++
++impl GlobeShadingPass {
++    pub(crate) fn update(
++        &mut self,
++        gpu: &mut dyn Gpu,
++        context: &mut Context,
++        state: &View,
++        viewport_size: Size,
++        pixel_ratio: f32,
++        shading: Option<&GlobeShading>,
++    ) {
++        let opacity = state.projection_transition().clamp(0.0, 1.0) as f32;
++        let Some(shading) = shading.filter(|_| state.is_globe() && opacity > 0.0 && !viewport_size.is_empty()) else {
++            self.draw = None;
++            return;
++        };
++
++        // The disc is the silhouette of the unit sphere at the origin: its
++        // center projects to the globe's, and its radius on the screen
++        // plane, at the focal length, follows from the camera's distance in
++        // globe radii.
++        let distance = state.globe_camera_position().length();
++        if distance <= 1.0 {
++            self.draw = None;
++            return;
++        }
++        let center = state.globe_view_projection_matrix().w_axis;
++        let radius = state.camera_to_center_distance() / (distance * distance - 1.0).sqrt() * f64::from(pixel_ratio);
++
++        let draw = self.draw.get_or_insert_with(|| {
++            let shader = context.shader_key(&programs::GLOBE_SHADING, Uniforms::default(), ProjectionVariant::Globe);
++            fullscreen_draw(shader)
++        });
++        let props = GlobeShadingPropsUBO {
++            disc: [(center.x / center.w) as f32, (center.y / center.w) as f32, radius as f32, opacity],
++            gradient: [shading.center[0], shading.center[1], shading.radius, 0.0],
++            stops: [
++                shading.highlight_end,
++                shading.shadow_start,
++                viewport_size.width as f32,
++                viewport_size.height as f32,
++            ],
++            opacities: [shading.highlight_opacity, shading.shadow_opacity, shading.glow_width, 0.0],
++            glow: [
++                shading.glow_color[0] * shading.glow_opacity,
++                shading.glow_color[1] * shading.glow_opacity,
++                shading.glow_color[2] * shading.glow_opacity,
++                shading.glow_opacity,
++            ],
++        };
++        draw.write_pod(gpu, ID_GLOBE_SHADING_PROPS_UBO, &props, context);
++        bind_no_projection(gpu, &mut draw.frame.uniform_buffers, context);
++    }
++
++    /// The shading, if the frame draws it.
++    pub(crate) fn draw(&mut self) -> Option<&mut SingleDraw> {
++        self.draw.as_mut()
++    }
++}
++
++/// A draw of the view's corners in the translucent pass, with no depth test:
++/// the layers on the globe carry no depth.
++fn fullscreen_draw(shader: ShaderKey) -> SingleDraw {
++    let corners: [[i16; 2]; 4] = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
++    let vertices = bytemuck::cast_slice(&corners).to_vec();
++    let geometry = DrawGeometry {
++        vertices: raw_vertices(
++            ID_GLOBE_SHADING_POS_VERTEX_ATTRIBUTE,
++            vertices,
++            corners.len(),
++            AttributeDataType::Short2,
++        ),
++        vertex_count: corners.len(),
++        mode: DrawMode::Triangles(),
++        indexes: DrawIndexes::new(RenderStaticData::quad_triangle_indices()),
++        segments: vec![SegmentBase::with_lengths(0, 0, 4, 6)],
++        instances: None,
++    };
++    let objects =
++        DrawObjects::new(shader, ColorMode::alpha_blended(), CullFaceMode::disabled(), geometry, Textures::default());
++    SingleDraw::new(objects, FrameDraw { depth: DrawDepth::Off, ..FrameDraw::new(None, SimpleIdentity::new()) })
++}
+diff --git a/crates/mln_renderer/src/lib.rs b/crates/mln_renderer/src/lib.rs
+index 6cc2851f5..a37be61d4 100644
+--- a/crates/mln_renderer/src/lib.rs
++++ b/crates/mln_renderer/src/lib.rs
+@@ -16,6 +16,7 @@ mod frame_projection;
+ mod geometry;
+ mod gfx;
+ mod globe_depth_pass;
++mod globe_shading_pass;
+ mod globe_tile_mesh;
+ mod group_by_layout;
+ mod image_store;
+diff --git a/crates/mln_renderer/src/render_orchestrator.rs b/crates/mln_renderer/src/render_orchestrator.rs
+index 1c016d05a..b1039aa98 100644
+--- a/crates/mln_renderer/src/render_orchestrator.rs
++++ b/crates/mln_renderer/src/render_orchestrator.rs
+@@ -38,6 +38,7 @@ use crate::line_atlas::LineAtlas;
+ use crate::paint_parameters::PaintParameters;
+ use crate::pattern_atlas::PatternAtlas;
+ use crate::render_layer::{Atlases, FrameSourceTiles, LayerSource, LayerUpdateParameters, RenderLayer};
++use crate::render_pass::RenderPass;
+ use crate::render_source::{self, RenderSource, RenderTileParameters, TileOrder};
+ use crate::render_tile::{FoundTile, RenderTile};
+ use crate::renderer_event::RendererEvent;
+@@ -191,6 +192,7 @@ pub(crate) struct RenderOrchestrator {
+ 
+     globe_depth_pass: GlobeDepthPass,
+     sky_pass: crate::sky_pass::SkyPass,
++    globe_shading_pass: crate::globe_shading_pass::GlobeShadingPass,
+ 
+     /// Last, so that it drops after the fields above: the render sources'
+     /// tiles free their data on the thread pool (`drop_on_workers`).
+@@ -250,6 +252,7 @@ impl RenderOrchestrator {
+             global_state: None,
+             globe_depth_pass: GlobeDepthPass::default(),
+             sky_pass: crate::sky_pass::SkyPass::default(),
++            globe_shading_pass: crate::globe_shading_pass::GlobeShadingPass::default(),
+             debug_layers: VecMap::new(),
+         }
+     }
+@@ -299,6 +302,7 @@ impl RenderOrchestrator {
+         self.update_light_and_sky(style, &clock);
+         frame.light = self.render_light.evaluated().clone();
+         frame.sky = self.render_sky.as_ref().map(|render_sky| render_sky.evaluated().clone());
++        frame.globe_shading = style.get_globe_shading().cloned();
+ 
+         // The previous sources may hold the last references to replaced
+         // data, such as a GeoJSON source's index, which can take
+@@ -1124,6 +1128,7 @@ impl RenderOrchestrator {
+         self.remake_render_layers = true;
+         self.debug_layers.clear();
+         self.sky_pass = crate::sky_pass::SkyPass::default();
++        self.globe_shading_pass = crate::globe_shading_pass::GlobeShadingPass::default();
+         self.globe_depth_pass = GlobeDepthPass::default();
+     }
+ 
+@@ -1200,6 +1205,9 @@ impl RenderOrchestrator {
+         if let Some(atmosphere) = self.sky_pass.atmosphere() {
+             atmosphere.upload(gpu, context);
+         }
++        if let Some(shading) = self.globe_shading_pass.draw() {
++            shading.upload(gpu, context);
++        }
+         for layer in &mut self.layers {
+             layer.upload_render_targets(gpu, context);
+         }
+@@ -1219,9 +1227,20 @@ impl RenderOrchestrator {
+     ) {
+         match order {
+             DrawOrder::BottomUp => {
++                // The globe's shading goes under the first symbol layer, in
++                // the translucent pass, where the globe's layers draw.
++                let mut shading = self.globe_shading_pass.draw().filter(|_| parameters.pass == RenderPass::Translucent);
+                 for layer in &mut self.layers {
++                    if layer.base().style.info().name == "symbol"
++                        && let Some(shading) = shading.take()
++                    {
++                        shading.render(gpu, parameters);
++                    }
+                     layer.render(gpu, parameters, order);
+                 }
++                if let Some(shading) = shading {
++                    shading.render(gpu, parameters);
++                }
+             }
+             DrawOrder::TopDown => {
+                 for layer in self.layers.iter_mut().rev() {
+@@ -1308,6 +1327,14 @@ impl RenderOrchestrator {
+         let (renderable_size, pixel_ratio) = (paint_parameters.renderable_size, paint_parameters.pixel_ratio);
+         let context = &mut *paint_parameters.context;
+         self.sky_pass.update(gpu, context, state, renderable_size, pixel_ratio, frame.sky.as_ref(), &frame.light);
++        self.globe_shading_pass.update(
++            gpu,
++            context,
++            state,
++            renderable_size,
++            pixel_ratio,
++            frame.globe_shading.as_deref(),
++        );
+         self.globe_depth_pass.update(
+             gpu,
+             context,
+diff --git a/crates/mln_style/src/edit.rs b/crates/mln_style/src/edit.rs
+index 72755cffe..06c255f2f 100644
+--- a/crates/mln_style/src/edit.rs
++++ b/crates/mln_style/src/edit.rs
+@@ -9,6 +9,7 @@ use mln_util::error::Error;
+ 
+ use crate::expression::GlobalStateMap;
+ use crate::filter::Filter;
++use crate::globe_shading::GlobeShading;
+ use crate::image;
+ use crate::layer::Layer;
+ use crate::light::Light;
+@@ -67,6 +68,8 @@ pub enum Edit {
+     },
+     /// Sets the sky; `None` removes it.
+     SetSky(Option<Sky>),
++    /// Sets the globe's shading; `None` removes it.
++    SetGlobeShading(Option<GlobeShading>),
+     SetProjection(Projection),
+     SetTransition(TransitionOptions),
+     /// Sets a value that `global-state` expressions read. Null resets it to
+diff --git a/crates/mln_style/src/globe_shading.rs b/crates/mln_style/src/globe_shading.rs
+new file mode 100644
+index 000000000..6e8787fe8
+--- /dev/null
++++ b/crates/mln_style/src/globe_shading.rs
+@@ -0,0 +1,113 @@
++//! The `globe-shading` root property: a light over the globe's disc, fixed
++//! to the screen, that brightens the side toward it and shades the far side.
++//! It draws under the symbol layers, so labels keep their contrast.
++//!
++//! Not part of the style spec. The map draws it only on the globe, and fades
++//! it with the projection's transition to Mercator.
++
++use mln_util::error::Error;
++
++/// Where the light sits and how strong it is. Lengths are in radii of the
++/// globe's disc on screen; `center` is from the disc's center, with x to the
++/// right and y down.
++#[derive(Clone, Debug, PartialEq)]
++pub struct GlobeShading {
++    /// The center of the gradient.
++    pub center: [f32; 2],
++    /// The radius of the gradient: the distance from `center` at which the
++    /// shadow is at its full opacity.
++    pub radius: f32,
++    /// The opacity of the white highlight at `center`.
++    pub highlight_opacity: f32,
++    /// Where the highlight fades out, as a fraction of `radius`.
++    pub highlight_end: f32,
++    /// The opacity of the black shadow at `radius` and beyond.
++    pub shadow_opacity: f32,
++    /// Where the shadow starts, as a fraction of `radius`. It eases in
++    /// quadratically from there: a linear ramp shows a band where it starts.
++    pub shadow_start: f32,
++    /// The color of the glow around the disc, as linear r, g, b from 0 to 1.
++    pub glow_color: [f32; 3],
++    /// The opacity of the glow at the disc's edge; it fades out
++    /// quadratically to nothing at `glow-width` past the edge.
++    pub glow_opacity: f32,
++    pub glow_width: f32,
++}
++
++impl Default for GlobeShading {
++    fn default() -> Self {
++        GlobeShading {
++            center: [-0.45, -0.45],
++            radius: 1.6,
++            highlight_opacity: 0.35,
++            highlight_end: 0.4,
++            shadow_opacity: 0.6,
++            shadow_start: 0.7,
++            glow_color: [0.75, 0.85, 1.0],
++            glow_opacity: 0.0,
++            glow_width: 0.15,
++        }
++    }
++}
++
++impl GlobeShading {
++    /// Reads `value`, a JSON object whose members override the defaults:
++    /// `center` ([x, y]), `radius`, `highlight-opacity`, `highlight-end`,
++    /// `shadow-opacity`, `shadow-start`, `glow-color` ([r, g, b]),
++    /// `glow-opacity` and `glow-width`.
++    pub fn from_json(value: &serde_json::Value, context: &str) -> Result<Self, Error> {
++        let object =
++            value.as_object().ok_or_else(|| Error::invalid_argument(format!("{context}: expected an object")))?;
++        let mut shading = GlobeShading::default();
++        for (name, member) in object {
++            let number = |member: &serde_json::Value| {
++                member
++                    .as_f64()
++                    .map(|number| number as f32)
++                    .ok_or_else(|| Error::invalid_argument(format!("{context}: \"{name}\" must be a number")))
++            };
++            match name.as_str() {
++                "center" => {
++                    let pair = member.as_array().filter(|pair| pair.len() == 2).ok_or_else(|| {
++                        Error::invalid_argument(format!("{context}: \"center\" must be an array of two numbers"))
++                    })?;
++                    shading.center = [number(&pair[0])?, number(&pair[1])?];
++                }
++                "radius" => shading.radius = number(member)?,
++                "highlight-opacity" => shading.highlight_opacity = number(member)?,
++                "highlight-end" => shading.highlight_end = number(member)?,
++                "shadow-opacity" => shading.shadow_opacity = number(member)?,
++                "shadow-start" => shading.shadow_start = number(member)?,
++                "glow-color" => {
++                    let rgb = member.as_array().filter(|rgb| rgb.len() == 3).ok_or_else(|| {
++                        Error::invalid_argument(format!("{context}: \"glow-color\" must be an array of three numbers"))
++                    })?;
++                    shading.glow_color = [number(&rgb[0])?, number(&rgb[1])?, number(&rgb[2])?];
++                }
++                "glow-opacity" => shading.glow_opacity = number(member)?,
++                "glow-width" => shading.glow_width = number(member)?,
++                _ => return Err(Error::invalid_argument(format!("{context}: unknown property \"{name}\""))),
++            }
++        }
++        if shading.radius <= 0.0 {
++            return Err(Error::invalid_argument(format!("{context}: \"radius\" must be positive")));
++        }
++        Ok(shading)
++    }
++
++    /// The JSON object that [`from_json`](Self::from_json) reads back.
++    #[must_use]
++    pub fn to_json(&self) -> serde_json::Value {
++        serde_json::json!({
++            "center": self.center,
++            "radius": self.radius,
++            "highlight-opacity": self.highlight_opacity,
++            "highlight-end": self.highlight_end,
++            "shadow-opacity": self.shadow_opacity,
++            "shadow-start": self.shadow_start,
++            "glow-color": self.glow_color,
++            "glow-opacity": self.glow_opacity,
++            "glow-width": self.glow_width,
++        })
++    }
++}
+diff --git a/crates/mln_style/src/lib.rs b/crates/mln_style/src/lib.rs
+index e2c986660..1c062430a 100644
+--- a/crates/mln_style/src/lib.rs
++++ b/crates/mln_style/src/lib.rs
+@@ -47,6 +47,7 @@ pub mod evaluated;
+ pub mod expression;
+ pub mod filter;
+ pub mod format_section_override;
++pub mod globe_shading;
+ pub mod image;
+ pub mod layer;
+ pub mod layer_list;
+diff --git a/crates/mln_style/src/style.rs b/crates/mln_style/src/style.rs
+index 505aa92b2..d66f5acbe 100644
+--- a/crates/mln_style/src/style.rs
++++ b/crates/mln_style/src/style.rs
+@@ -8,6 +8,7 @@ use mln_util::logging::{Event, Log};
+ use crate::edit::Edit;
+ use crate::expression::GlobalStateMap;
+ use crate::filter::Filter;
++use crate::globe_shading::GlobeShading;
+ use crate::image;
+ use crate::layer::Layer;
+ use crate::layer_list::LayerList;
+@@ -69,6 +70,7 @@ pub struct Style {
+     images: Arc<ImageList>,
+     light: Arc<Light>,
+     sky: Option<Arc<Sky>>,
++    globe_shading: Option<Arc<GlobeShading>>,
+     projection: Arc<Projection>,
+     transition: TransitionOptions,
+     /// What the `global-state` expressions read.
+@@ -113,6 +115,7 @@ impl Style {
+             images: Arc::default(),
+             light: Arc::default(),
+             sky: None,
++            globe_shading: None,
+             projection: Arc::default(),
+             transition: TransitionOptions::default(),
+             global_state: Arc::default(),
+@@ -246,6 +249,11 @@ impl Style {
+         self.sky.as_ref()
+     }
+ 
++    #[must_use]
++    pub fn get_globe_shading(&self) -> Option<&Arc<GlobeShading>> {
++        self.globe_shading.as_ref()
++    }
++
+     #[must_use]
+     pub fn get_projection(&self) -> &Arc<Projection> {
+         &self.projection
+@@ -382,6 +390,7 @@ impl Style {
+                 self.light = light;
+             }
+             Edit::SetSky(sky) => self.sky = sky.map(Arc::new),
++            Edit::SetGlobeShading(shading) => self.globe_shading = shading.map(Arc::new),
+             Edit::SetProjection(projection) => self.projection = Arc::new(projection),
+             Edit::SetTransition(options) => self.transition = options,
+             Edit::SetGlobalState { name, value } => self.set_global_state(&name, &value),
+@@ -465,6 +474,7 @@ impl Style {
+             && Arc::ptr_eq(&self.images, &other.images)
+             && Arc::ptr_eq(&self.light, &other.light)
+             && same_option(self.sky.as_ref(), other.sky.as_ref())
++            && same_option(self.globe_shading.as_ref(), other.globe_shading.as_ref())
+             && Arc::ptr_eq(&self.projection, &other.projection)
+             && self.transition == other.transition
+             && Arc::ptr_eq(&self.global_state, &other.global_state)
+diff --git a/crates/mln_style/src/style_json.rs b/crates/mln_style/src/style_json.rs
+index 8aaa2f6ad..e68df8ef4 100644
+--- a/crates/mln_style/src/style_json.rs
++++ b/crates/mln_style/src/style_json.rs
+@@ -14,6 +14,7 @@ use mln_util::error::Error;
+ use crate::conversion::{Converter, convert_layer, convert_light, convert_projection, convert_sky};
+ use crate::edit::Edit;
+ use crate::expression::GlobalStateMap;
++use crate::globe_shading::GlobeShading;
+ use crate::layer::Layer;
+ use crate::layer_type::SourceKind;
+ use crate::light::Light;
+@@ -223,6 +224,11 @@ impl Style {
+                 };
+                 self.apply(Edit::SetSky(sky))?;
+             }
++            "globe-shading" => {
++                let value = parse_value(json, &context)?;
++                let shading = if value.is_null() { None } else { Some(GlobeShading::from_json(&value, &context)?) };
++                self.apply(Edit::SetGlobeShading(shading))?;
++            }
+             "projection" => {
+                 let projection = if value.is_null() {
+                     Projection::default()
+@@ -268,6 +274,7 @@ impl Style {
+         let value = match name {
+             "light" => defined_properties_json(&**self.get_light()),
+             "sky" => self.get_sky().and_then(|sky| defined_properties_json(&**sky)),
++            "globe-shading" => self.get_globe_shading().map(|shading| shading.to_json()),
+             "projection" => {
+                 let projection = self.get_projection();
+                 properties_json(&["type"], |name| projection.get_property(name))
+@@ -351,6 +358,7 @@ const ROOT_PROPERTIES: &[&str] = &[
+     "state",
+     "light",
+     "sky",
++    "globe-shading",
+     "projection",
+     "terrain",
+     "sprite",
