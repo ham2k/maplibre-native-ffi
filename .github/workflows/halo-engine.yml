@@ -63,6 +63,13 @@ jobs:
       - name: Refresh the apt package lists
         if: runner.os == 'Linux'
         run: sudo apt-get update
+      # mise has no Intel Mac binary of these, and its locked install fails on
+      # a tool it cannot install. The build needs none but cargo-about, which
+      # the step after the setup builds.
+      - name: Leave out the tools with no Intel Mac binary
+        if: runner.os == 'macOS' && runner.arch == 'X64'
+        shell: bash
+        run: echo "MISE_DISABLE_TOOLS=aqua:jdx/hk,github:EmbarkStudios/cargo-about,github:sargunv/jvl" >> "$GITHUB_ENV"
       - name: Set up CI dependencies
         uses: ./.github/actions/setup-ci-deps
         with:
