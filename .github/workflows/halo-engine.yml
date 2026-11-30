@@ -34,10 +34,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { preset: macos-arm64, runner: macos-26 }
-          - { preset: macos-x64, runner: macos-26 }
-          - { preset: ios-arm64, runner: macos-26 }
-          - { preset: ios-simulator-arm64, runner: macos-26 }
+          - { preset: macos-arm64, runner: macos-15 }
+          - { preset: macos-x64, runner: macos-15 }
+          - { preset: ios-arm64, runner: macos-15 }
+          - { preset: ios-simulator-arm64, runner: macos-15 }
           - { preset: android-arm64, runner: ubuntu-24.04 }
           - { preset: android-x64, runner: ubuntu-24.04 }
           - { preset: linux-gnu-x64, runner: ubuntu-24.04 }
