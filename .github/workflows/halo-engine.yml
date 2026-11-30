@@ -58,6 +58,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # A GitHub runner's image can list package versions that the archive has
+      # since replaced, and `mise bootstrap` installs without refreshing them.
+      - name: Refresh the apt package lists
+        if: runner.os == 'Linux'
+        run: sudo apt-get update
       - name: Set up CI dependencies
         uses: ./.github/actions/setup-ci-deps
         with:
