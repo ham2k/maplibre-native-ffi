@@ -70,6 +70,12 @@ jobs:
         if: runner.os == 'macOS' && runner.arch == 'X64'
         shell: bash
         run: echo "MISE_DISABLE_TOOLS=aqua:jdx/hk,github:EmbarkStudios/cargo-about,github:sargunv/jvl" >> "$GITHUB_ENV"
+      # The image defaults to Xcode 16, whose SDKs' system SQLite predates
+      # sqlite3_set_clientdata, which mln-rs links; upstream builds with
+      # Xcode 26.
+      - name: Select Xcode 26
+        if: runner.os == 'macOS' && runner.arch == 'X64'
+        run: sudo xcode-select -s /Applications/Xcode_26.3.app
       - name: Set up CI dependencies
         uses: ./.github/actions/setup-ci-deps
         with:
@@ -85,6 +91,11 @@ jobs:
           set -euo pipefail
           cargo install --locked cargo-about --version 0.9.3 --features cli
           echo "${CARGO_HOME:-$HOME/.cargo}/bin" >> "$GITHUB_PATH"
+      # The pinned toolchain's targets leave out aarch64-apple-darwin, which an
+      # Apple silicon host has anyway; an Intel one cross-compiles to it.
+      - name: Add the arm64 macOS Rust target on an Intel Mac
+        if: runner.os == 'macOS' && runner.arch == 'X64' && matrix.preset == 'macos-arm64'
+        run: rustup target add aarch64-apple-darwin
       - name: Build and archive
         run: mise run package-native ${{ matrix.preset }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
