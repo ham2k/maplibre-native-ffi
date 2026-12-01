@@ -55,6 +55,12 @@ jobs:
             echo "release $TAG already exists" >&2
             exit 1
           fi
+          # A release made on an existing tag stays on that tag's commit,
+          # whatever --target says, while its archives come from this run's.
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo "tag $TAG already exists" >&2
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
