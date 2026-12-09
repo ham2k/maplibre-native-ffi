@@ -1,0 +1,456 @@
+Format numbers with ICU4X on Apple platforms, not the system ICU.
+
+The number-format expression called libicucore's number skeletons on Apple
+platforms. Those functions are not public API there: App Store Connect
+refuses an iOS app whose binary imports them (ITMS-90338). Apple platforms
+format with the ICU4X backend that the platforms without locale services of
+their own use. Foundation resolves the tag first, so an ICU locale identifier
+such as de_DE, an empty or unknown tag, and a numbering system carried as
+@numbers= all format as before; a language ICU4X has no data for takes the
+user's current locale. Collation stays with Foundation.
+
+ICU4X names fewer units than the system ICU: celsius, fahrenheit, degree, the
+units of digital information and compound units fail on Apple platforms as
+they do on Linux and Windows.
+
+diff --git a/crates/mln_expression/Cargo.toml b/crates/mln_expression/Cargo.toml
+index 5989322a..5e4b3022 100644
+--- a/crates/mln_expression/Cargo.toml
++++ b/crates/mln_expression/Cargo.toml
+@@ -41,9 +41,9 @@ smallvec.workspace = true
+ thiserror.workspace = true
+ 
+ # The locale services of the locale-sensitive expressions (src/locale): the
+-# platform's where it has them (Foundation and the system ICU on Apple
+-# platforms, android.icu through JNI on Android, the browser's Intl on wasm),
+-# else ICU4X with the CLDR data it compiles in.
++# platform's where it has them (Foundation on Apple platforms, android.icu
++# through JNI on Android, the browser's Intl on wasm), else ICU4X with the
++# CLDR data it compiles in. Apple platforms format numbers with ICU4X too.
+ [target.'cfg(target_vendor = "apple")'.dependencies]
+ objc2.workspace = true
+ objc2-foundation = { workspace = true, features = [
+@@ -62,7 +62,7 @@ parking_lot.workspace = true
+ js-sys.workspace = true
+ wasm-bindgen.workspace = true
+ 
+-[target.'cfg(not(any(target_family = "wasm", target_vendor = "apple", target_os = "android")))'.dependencies]
++[target.'cfg(not(any(target_family = "wasm", target_os = "android")))'.dependencies]
+ fixed_decimal.workspace = true
+ icu_collator.workspace = true
+ icu_decimal.workspace = true
+diff --git a/crates/mln_expression/src/locale/apple.rs b/crates/mln_expression/src/locale/apple.rs
+index 0e4d8107..aeae2820 100644
+--- a/crates/mln_expression/src/locale/apple.rs
++++ b/crates/mln_expression/src/locale/apple.rs
+@@ -1,6 +1,6 @@
+-//! The locale services on Apple platforms: Foundation's and the system ICU's,
+-//! with the system's locale data. The default locale is the user's current
+-//! locale.
++//! The locale services on Apple platforms: Foundation's, with the system's
++//! locale data, and ICU4X's number formatter. The default locale is the
++//! user's current locale.
+ //!
+ //! Foundation's localized comparison (`compare:options:range:locale:`) has
+ //! neither collation types nor a case-first setting, so a collator honors
+@@ -8,19 +8,16 @@
+ //! effect, and its resolved locale leaves them out. Its case- and
+ //! diacritic-insensitive options select the strength.
+ //!
+-//! A number formats with the system's ICU, `libicucore`, through its number
+-//! skeletons, as Safari's `Intl.NumberFormat` does. That needs macOS 10.14
+-//! or iOS 12, whose ICU has no `petabyte` and no `percent` denominator.
++//! A number formats with ICU4X (`super::icu4x`), with the CLDR data it
++//! compiles in, and has its limits on units.
+ //!
+ //! Each use of Foundation drains an autorelease pool of its own: expressions
+ //! are evaluated on threads that have none, and Foundation hands its locales
+ //! and strings back through one.
+ 
+-#![expect(unsafe_code, reason = "Foundation through objc2 and ICU are the FFI here")]
++#![expect(unsafe_code, reason = "Foundation through objc2 is the FFI here")]
+ 
+ use std::cmp::Ordering;
+-use std::ffi::CString;
+-use std::ptr::NonNull;
+ use std::sync::OnceLock;
+ 
+ use mln_util::hash::HashSet;
+@@ -29,7 +26,7 @@ use objc2::runtime::AnyObject;
+ use objc2_foundation::{NSLocale, NSRange, NSString, NSStringCompareOptions};
+ 
+ use super::keywords::CollationKeywords;
+-use super::{FractionDigits, Sensitivity, Style, Unit, default_locale_override};
++use super::{FractionDigits, Sensitivity, Style, default_locale_override};
+ 
+ /// The language of an ICU locale identifier or a language tag.
+ fn language_of(identifier: &str) -> &str {
+@@ -130,180 +127,86 @@ impl Collator {
+     }
+ }
+ 
+-/// The bindings to the system's ICU, `libicucore`, which ships with every
+-/// Apple OS but whose headers the SDKs leave out. Apple builds it without
+-/// ICU's versioned symbol names.
+-mod icu {
+-    use std::ffi::c_char;
+-
+-    /// An ICU status: positive for an error, negative for a warning.
+-    pub(super) type UErrorCode = i32;
+-    pub(super) const U_ZERO_ERROR: UErrorCode = 0;
+-    pub(super) const U_BUFFER_OVERFLOW_ERROR: UErrorCode = 15;
+-
+-    #[repr(C)]
+-    pub(super) struct UNumberFormatter {
+-        _private: [u8; 0],
+-    }
++/// Formats with ICU4X, in the locale Foundation resolves the tag to, else the
++/// default locale. A language ICU4X has no data for takes the current
++/// locale's, and with that one missing too, ICU4X's own fallback, `en-US`.
++/// The system ICU's number formatter, which Safari's `Intl.NumberFormat`
++/// uses, is not public API: the App Store refuses an app whose code calls
++/// `libicucore`.
++pub(crate) fn format_number(
++    number: f64,
++    tag: &str,
++    style: Style<'_>,
++    digits: FractionDigits,
++) -> Result<String, String> {
++    let tag = autoreleasepool(|_| number_tag(tag));
++    super::icu4x::format_number(number, &tag, style, digits)
++}
+ 
+-    #[repr(C)]
+-    pub(super) struct UFormattedNumber {
+-        _private: [u8; 0],
++/// The language tag ICU4X formats a number in for a requested tag, which may
++/// be an ICU locale identifier such as `de_DE`: the resolved locale's
++/// language, script and region, with the numbering system the request names,
++/// else the one the resolved locale carries, such as `ar_SA@numbers=latn`.
++fn number_tag(tag: &str) -> String {
++    let locale = resolve_locale(tag);
++    let mut resolved = base_tag(&locale);
++    if !super::icu4x::is_supported(&resolved) {
++        resolved = base_tag(&NSLocale::currentLocale());
+     }
+-
+-    #[link(name = "icucore", kind = "dylib")]
+-    unsafe extern "C" {
+-        pub(super) fn unumf_openForSkeletonAndLocale(
+-            skeleton: *const u16,
+-            skeleton_len: i32,
+-            locale: *const c_char,
+-            status: *mut UErrorCode,
+-        ) -> *mut UNumberFormatter;
+-        pub(super) fn unumf_close(formatter: *mut UNumberFormatter);
+-        pub(super) fn unumf_openResult(status: *mut UErrorCode) -> *mut UFormattedNumber;
+-        pub(super) fn unumf_closeResult(result: *mut UFormattedNumber);
+-        pub(super) fn unumf_formatDouble(
+-            formatter: *const UNumberFormatter,
+-            value: f64,
+-            result: *mut UFormattedNumber,
+-            status: *mut UErrorCode,
+-        );
+-        pub(super) fn unumf_resultToString(
+-            result: *const UFormattedNumber,
+-            buffer: *mut u16,
+-            capacity: i32,
+-            status: *mut UErrorCode,
+-        ) -> i32;
+-        pub(super) fn ucurr_getDefaultFractionDigits(currency: *const u16, status: *mut UErrorCode) -> i32;
++    let numbering_system = numbering_system(tag).or_else(|| numbering_system(&locale.localeIdentifier().to_string()));
++    match numbering_system {
++        Some(system) => format!("{resolved}-u-nu-{system}"),
++        None => resolved,
+     }
+ }
+ 
+-/// The ISO 4217 fraction digits of a currency: 2 for one ICU doesn't know.
+-fn currency_digits(code: &str) -> u8 {
+-    let code: Vec<u16> = code.encode_utf16().chain([0]).collect();
+-    let mut status = icu::U_ZERO_ERROR;
+-    // SAFETY: the code is a NUL-terminated UTF-16 string.
+-    let digits = unsafe { icu::ucurr_getDefaultFractionDigits(code.as_ptr(), &raw mut status) };
+-    if status > 0 { 2 } else { u8::try_from(digits).unwrap_or(2) }
+-}
+-
+-/// The type ICU's skeletons qualify a simple unit with.
+-fn unit_type(unit: &str) -> Result<&'static str, String> {
+-    Ok(match unit {
+-        "acre" | "hectare" => "area",
+-        "bit" | "byte" | "gigabit" | "gigabyte" | "kilobit" | "kilobyte" | "megabit" | "megabyte" | "petabyte"
+-        | "terabit" | "terabyte" => "digital",
+-        "celsius" | "fahrenheit" => "temperature",
+-        "centimeter" | "foot" | "inch" | "kilometer" | "meter" | "mile" | "mile-scandinavian" | "millimeter"
+-        | "yard" => "length",
+-        "day" | "hour" | "microsecond" | "millisecond" | "minute" | "month" | "nanosecond" | "second" | "week"
+-        | "year" => "duration",
+-        "degree" => "angle",
+-        "fluid-ounce" | "gallon" | "liter" | "milliliter" => "volume",
+-        "gram" | "kilogram" | "ounce" | "pound" | "stone" => "mass",
+-        "percent" => "concentr",
+-        _ => return Err(format!("{unit} has no ICU unit type")),
+-    })
+-}
+-
+-/// The ICU number skeleton of a style and fraction limits.
+-fn skeleton(style: Style<'_>, digits: FractionDigits) -> Result<String, String> {
+-    let (stem, currency_digits) = match style {
+-        Style::Decimal => (String::new(), None),
+-        Style::Currency(code) => (format!("currency/{code} "), Some(currency_digits(code))),
+-        Style::Unit(Unit { unit, per }) => {
+-            let per = match per {
+-                Some(per) => format!("per-measure-unit/{}-{per} ", unit_type(per)?),
+-                None => String::new(),
+-            };
+-            // ICU 62 has `percent` only as this stem, not as a measure unit.
+-            let unit = if unit == "percent" {
+-                "percent".to_owned()
+-            } else {
+-                format!("measure-unit/{}-{unit}", unit_type(unit)?)
+-            };
+-            (format!("{unit} {per}"), None)
+-        }
+-    };
+-    let (min, max) = digits.resolve(currency_digits);
+-    let precision = if max == 0 {
+-        "precision-integer".to_owned()
+-    } else {
+-        format!(".{}{}", "0".repeat(min.into()), "#".repeat((max - min).into()))
+-    };
+-    Ok(stem + &precision)
+-}
+-
+-/// An open ICU number formatter.
+-struct NumberFormatter(NonNull<icu::UNumberFormatter>);
+-
+-impl Drop for NumberFormatter {
+-    fn drop(&mut self) {
+-        // SAFETY: the formatter is open, and closes only here.
+-        unsafe { icu::unumf_close(self.0.as_ptr()) }
++/// The numbering system an ICU locale identifier names with its `numbers`
++/// keyword, or a language tag with its `nu` Unicode extension keyword.
++fn numbering_system(identifier: &str) -> Option<String> {
++    let identifier = identifier.to_ascii_lowercase();
++    let valid = |system: &&str| (3..=8).contains(&system.len()) && system.bytes().all(|b| b.is_ascii_alphanumeric());
++    if let Some((_, keywords)) = identifier.split_once('@') {
++        return keywords
++            .split(';')
++            .find_map(|keyword| keyword.strip_prefix("numbers="))
++            .filter(valid)
++            .map(str::to_owned);
+     }
++    let mut subtags =
++        identifier.split(['-', '_']).skip_while(|subtag| *subtag != "u").take_while(|subtag| *subtag != "x");
++    subtags.find(|subtag| *subtag == "nu")?;
++    subtags.next().filter(valid).map(str::to_owned)
+ }
+ 
+-/// An open ICU formatted number.
+-struct FormattedNumber(NonNull<icu::UFormattedNumber>);
+-
+-impl Drop for FormattedNumber {
+-    fn drop(&mut self) {
+-        // SAFETY: the result is open, and closes only here.
+-        unsafe { icu::unumf_closeResult(self.0.as_ptr()) }
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn numbering_systems_come_from_either_keyword_form() {
++        assert_eq!(numbering_system("ar_SA@numbers=latn").as_deref(), Some("latn"));
++        assert_eq!(numbering_system("ar_SA@calendar=islamic;numbers=latn").as_deref(), Some("latn"));
++        assert_eq!(numbering_system("ar-SA-u-ca-islamic-nu-Latn").as_deref(), Some("latn"));
++        assert_eq!(numbering_system("ar-SA"), None);
++        assert_eq!(numbering_system("en-u-ca-gregory-x-nu-arab"), None);
+     }
+-}
+ 
+-/// Fails on an ICU error, with what failed.
+-fn check(status: icu::UErrorCode, what: &str) -> Result<(), String> {
+-    if status > 0 { Err(format!("{what} failed with ICU error {status}")) } else { Ok(()) }
+-}
+-
+-/// Formats with the system ICU's number formatter, as Safari's
+-/// `Intl.NumberFormat` does.
+-pub(crate) fn format_number(
+-    number: f64,
+-    tag: &str,
+-    style: Style<'_>,
+-    digits: FractionDigits,
+-) -> Result<String, String> {
+-    let locale = autoreleasepool(|_| resolve_locale(tag).localeIdentifier().to_string());
+-    let locale = CString::new(locale).map_err(|error| error.to_string())?;
+-    let skeleton: Vec<u16> = skeleton(style, digits)?.encode_utf16().collect();
+-    let skeleton_len = i32::try_from(skeleton.len()).map_err(|error| error.to_string())?;
+-
+-    let mut status = icu::U_ZERO_ERROR;
+-    // SAFETY: the skeleton is `skeleton_len` UTF-16 units, and the locale a
+-    // NUL-terminated string.
+-    let formatter = unsafe {
+-        icu::unumf_openForSkeletonAndLocale(skeleton.as_ptr(), skeleton_len, locale.as_ptr(), &raw mut status)
+-    };
+-    let formatter = NonNull::new(formatter).map(NumberFormatter);
+-    check(status, "Opening a number formatter")?;
+-    let formatter = formatter.ok_or("ICU opened no number formatter")?;
+-
+-    // SAFETY: the status is a live local.
+-    let result = NonNull::new(unsafe { icu::unumf_openResult(&raw mut status) }).map(FormattedNumber);
+-    check(status, "Opening a formatted number")?;
+-    let result = result.ok_or("ICU opened no formatted number")?;
+-
+-    // SAFETY: the formatter and the result are open.
+-    unsafe { icu::unumf_formatDouble(formatter.0.as_ptr(), number, result.0.as_ptr(), &raw mut status) };
+-    check(status, "Formatting a number")?;
++    // ICU4X alone falls back to the POSIX environment's locale, which an app
++    // has none of: every tag must reach it resolved.
++    #[test]
++    fn identifiers_format_in_the_locale_they_name() {
++        let format = |tag| format_number(1234.5, tag, Style::Decimal, FractionDigits::new(None, None)).unwrap();
++        assert_eq!(format("de_DE"), "1.234,5");
++        assert_eq!(format("ar_EG@numbers=latn"), "1,234.5");
++        assert_eq!(format("ar-EG-u-nu-latn"), "1,234.5");
++        assert_eq!(format("ar_EG"), "١٬٢٣٤٫٥");
++    }
+ 
+-    let mut buffer = vec![0; 64];
+-    loop {
+-        let capacity = i32::try_from(buffer.len()).map_err(|error| error.to_string())?;
+-        // SAFETY: the result is open, and the buffer holds `capacity` units.
+-        let len =
+-            unsafe { icu::unumf_resultToString(result.0.as_ptr(), buffer.as_mut_ptr(), capacity, &raw mut status) };
+-        let len = usize::try_from(len).unwrap_or_default();
+-        if status == icu::U_BUFFER_OVERFLOW_ERROR {
+-            status = icu::U_ZERO_ERROR;
+-            buffer.resize(len, 0);
+-            continue;
+-        }
+-        check(status, "Reading a formatted number")?;
+-        return Ok(String::from_utf16_lossy(&buffer[..len]));
++    #[test]
++    fn a_language_icu4x_lacks_takes_the_current_locale() {
++        assert!(named_locale("haw").is_some(), "Foundation has Hawaiian");
++        assert!(!super::super::icu4x::is_supported("haw"), "ICU4X's common data has no Hawaiian");
++        let current = autoreleasepool(|_| base_tag(&NSLocale::currentLocale()));
++        assert_eq!(number_tag("haw"), number_tag(&current));
+     }
+ }
+diff --git a/crates/mln_expression/src/locale/icu4x.rs b/crates/mln_expression/src/locale/icu4x.rs
+index f0188a88..4d99fe51 100644
+--- a/crates/mln_expression/src/locale/icu4x.rs
++++ b/crates/mln_expression/src/locale/icu4x.rs
+@@ -1,6 +1,7 @@
+-//! The locale services on platforms without their own (Linux, Windows,
+-//! Android): ICU4X, with the CLDR data it compiles into the library. The
+-//! default locale comes from the POSIX environment.
++//! The locale services on platforms without their own (Linux, Windows), and
++//! the number formatter on Apple platforms: ICU4X, with the CLDR data it
++//! compiles into the library. The default locale comes from the POSIX
++//! environment; Apple platforms resolve the tag with Foundation first.
+ //!
+ //! A unit takes its short CLDR name from `icu_experimental`, which has names
+ //! only for units of length, area, volume, mass and duration, and `percent`
+@@ -111,6 +112,13 @@ fn supported_locale(tag: &str) -> Option<Locale> {
+     language.script.is_some().then_some(locale)
+ }
+ 
++/// Whether ICU4X has data for a language tag's language, rather than falling
++/// back to the default locale for it.
++#[cfg(target_vendor = "apple")]
++pub(crate) fn is_supported(tag: &str) -> bool {
++    supported_locale(tag).is_some()
++}
++
+ /// Resolves the language tag an expression requests. An empty or unsupported
+ /// tag takes the default locale's language, keeping the requested Unicode
+ /// extensions.
+diff --git a/crates/mln_expression/src/locale/mod.rs b/crates/mln_expression/src/locale/mod.rs
+index b31fb666..7f67f123 100644
+--- a/crates/mln_expression/src/locale/mod.rs
++++ b/crates/mln_expression/src/locale/mod.rs
+@@ -3,7 +3,8 @@
+ //! the platform's where it has them, else a crate:
+ //!
+ //! - Apple platforms: Foundation's localized string comparison and
+-//!   `NSLocale`, and the system ICU's number formatter.
++//!   `NSLocale`, and ICU4X's number formatter: the system ICU's is not
++//!   public API there.
+ //! - Android: the framework's ICU (`android.icu`), through JNI.
+ //! - wasm (the browser build): the browser's `Intl.Collator` and
+ //!   `Intl.NumberFormat`.
+@@ -32,7 +33,8 @@ use std::sync::OnceLock;
+ mod android;
+ #[cfg(target_vendor = "apple")]
+ mod apple;
+-#[cfg(not(any(target_family = "wasm", target_vendor = "apple", target_os = "android")))]
++#[cfg(not(any(target_family = "wasm", target_os = "android")))]
++#[cfg_attr(target_vendor = "apple", expect(dead_code, reason = "Apple platforms collate with Foundation"))]
+ mod icu4x;
+ #[cfg(any(target_family = "wasm", target_vendor = "apple", target_os = "android", test))]
+ mod keywords;
+diff --git a/crates/mln_expression/src/number_format.rs b/crates/mln_expression/src/number_format.rs
+index 01d936e7..12a2458a 100644
+--- a/crates/mln_expression/src/number_format.rs
++++ b/crates/mln_expression/src/number_format.rs
+@@ -237,14 +237,7 @@ mod tests {
+         assert_eq!(format(123_456.789, "en-US", "JPY", None, None), "¥123,457");
+         assert_eq!(format(123_456.789, "en-US", "EUR", None, None), "€123,456.79");
+         assert_eq!(format(1234.5, "de-DE", "EUR", None, None), "1.234,50\u{a0}€");
+-        // CLDR gives Japanese the full-width yen sign; macOS 27's ICU gives
+-        // the ordinary one.
+-        let yen = format(1234.6, "ja-JP", "JPY", None, None);
+-        if cfg!(target_vendor = "apple") {
+-            assert!(["¥1,235", "￥1,235"].contains(&yen.as_str()), "{yen}");
+-        } else {
+-            assert_eq!(yen, "￥1,235");
+-        }
++        assert_eq!(format(1234.6, "ja-JP", "JPY", None, None), "￥1,235");
+         assert_eq!(format(12.3, "en-US", "USD", None, Some(0)), "$12");
+         assert_eq!(format(12.3, "en-US", "usd", Some(3), None), "$12.300");
+         assert_eq!(format(-12.3, "en-US", "USD", None, None), "-$12.30");
+@@ -281,18 +274,7 @@ mod tests {
+     }
+ 
+     #[test]
+-    #[cfg(target_vendor = "apple")]
+-    fn the_system_icu_formats_every_unit() {
+-        assert_eq!(format_unit(1234.567, "en-US", "celsius", None, None), "1,234.567°C");
+-        assert_eq!(format_unit(1234.567, "en-US", "kilobyte", None, None), "1,234.567 kB");
+-        assert_eq!(format_unit(1234.567, "de-DE", "kilometer-per-hour", None, None), "1.234,567 km/h");
+-        assert_eq!(format_unit(1.0, "en-US", "day", None, None), "1 day");
+-        assert_eq!(format_unit(2.5, "en-US", "year", None, None), "2.5 yrs");
+-        assert_eq!(format_unit(12.5, "en-US", "liter-per-kilometer", None, None), "12.5 L/km");
+-    }
+-
+-    #[test]
+-    #[cfg(not(any(target_family = "wasm", target_vendor = "apple", target_os = "android")))]
++    #[cfg(not(any(target_family = "wasm", target_os = "android")))]
+     fn icu4x_unit_names_take_the_plural_form() {
+         assert_eq!(format_unit(1.0, "en-US", "day", None, None), "1 day");
+         assert_eq!(format_unit(2.0, "en-US", "day", None, None), "2 days");
+@@ -300,7 +282,7 @@ mod tests {
+     }
+ 
+     #[test]
+-    #[cfg(not(any(target_family = "wasm", target_vendor = "apple", target_os = "android")))]
++    #[cfg(not(any(target_family = "wasm", target_os = "android")))]
+     fn units_icu4x_lacks_fail() {
+         assert!(format_number(1.0, "en-US", "", "celsius", None, None).is_err());
+         assert!(format_number(1.0, "en-US", "", "kilobyte", None, None).is_err());
+diff --git a/tools/c-abi-test/testdata/tests/native/abi/style/locale_expressions_metal.c b/tools/c-abi-test/testdata/tests/native/abi/style/locale_expressions_metal.c
+index 8fe644e2..0dca6e58 100644
+--- a/tools/c-abi-test/testdata/tests/native/abi/style/locale_expressions_metal.c
++++ b/tools/c-abi-test/testdata/tests/native/abi/style/locale_expressions_metal.c
+@@ -1,7 +1,7 @@
+-// Locale-sensitive style expressions on Apple platforms, which evaluate them
+-// with Foundation: number formatting keeps its defaults and honors explicit
+-// fraction limits, and a collator rejects malformed UTF-8 and keeps embedded
+-// NULs. The `_metal` suffix builds this file on Apple targets only.
++// Locale-sensitive style expressions on Apple platforms, which format numbers
++// with ICU4X and collate with Foundation: number formatting keeps its defaults
++// and honors explicit fraction limits, and a collator rejects malformed UTF-8
++// and keeps embedded NULs. The `_metal` suffix builds this file on Apple targets only.
+ 
+ #include "support/map.h"
+ #include "support/style.h"

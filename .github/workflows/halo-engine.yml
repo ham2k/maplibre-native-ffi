@@ -104,6 +104,45 @@ jobs:
         run: rustup target add aarch64-apple-darwin
       - name: Build and archive
         run: mise run package-native ${{ matrix.preset }}
+      # The system ICU's functions are not public API on Apple platforms, and
+      # App Store Connect refuses an app whose binary imports one (ITMS-90338).
+      # A dylib that imports from libicucore carries a load command for it, so
+      # the load commands of the dylibs an app bundles decide: the C library
+      # and the libraries beside it in lib/, not the dSYM's DWARF companions.
+      # Apple's nm cannot read the Rust bitcode in the static library. otool
+      # exits 0 on a file that is not Mach-O, so a dylib passes only once its
+      # load commands show libSystem, which every one links.
+      - name: Refuse an Apple library that links the system ICU
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          ARCHIVE: build/packages/native/dist/maplibre-native-c-${{ matrix.preset }}.tar.gz
+        run: |
+          set -euo pipefail
+          dir=$(mktemp -d)
+          tar -xzf "$ARCHIVE" -C "$dir"
+          library=$(find "$dir" -type f -path '*/lib/libmaplibre-native-c.dylib' -not -path '*.dSYM/*')
+          if [ -z "$library" ] || [ "$(wc -l <<<"$library")" -ne 1 ]; then
+            echo "$ARCHIVE does not hold exactly one lib/libmaplibre-native-c.dylib:" >&2
+            echo "$library" >&2
+            exit 1
+          fi
+          count=0
+          for lib in "$(dirname "$library")"/*.dylib; do
+            count=$((count + 1))
+            links=$(otool -L "$lib")
+            if ! grep -q '/usr/lib/libSystem' <<<"$links"; then
+              echo "$lib is not a dylib otool can read:" >&2
+              echo "$links" >&2
+              exit 1
+            fi
+            if grep -q libicucore <<<"$links"; then
+              echo "$lib links the system ICU, which the App Store refuses:" >&2
+              nm -u "$lib" | grep -E '^_u[a-z]*_' >&2 || true
+              exit 1
+            fi
+          done
+          echo "$count dylib(s) in $ARCHIVE link no system ICU"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: engine-${{ matrix.preset }}
