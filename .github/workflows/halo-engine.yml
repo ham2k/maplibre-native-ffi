@@ -143,6 +143,22 @@ jobs:
             fi
           done
           echo "$count dylib(s) in $ARCHIVE link no system ICU"
+      # The build links against a newer SDK than the oldest macOS the library
+      # runs on, so a system function that macOS lacks fails only at load. This
+      # runner is macOS 15 on Intel, so it loads the x64 library; the arm64 one
+      # comes from the same sources.
+      - name: Load the library on this older macOS
+        if: matrix.preset == 'macos-x64'
+        shell: bash
+        env:
+          ARCHIVE: build/packages/native/dist/maplibre-native-c-${{ matrix.preset }}.tar.gz
+        run: |
+          set -euo pipefail
+          dir=$(mktemp -d)
+          tar -xzf "$ARCHIVE" -C "$dir"
+          library=$(find "$dir" -type f -path '*/lib/libmaplibre-native-c.dylib' -not -path '*.dSYM/*')
+          sw_vers -productVersion
+          /usr/bin/python3 -c 'import ctypes, os, sys; ctypes.CDLL(sys.argv[1], mode=os.RTLD_NOW).mln_c_version' "$library"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: engine-${{ matrix.preset }}

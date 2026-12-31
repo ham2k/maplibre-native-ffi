@@ -1,0 +1,80 @@
+Build with rusqlite 0.40, whose SQLite calls every supported Apple system has.
+
+Apple platforms link the system SQLite. rusqlite 0.41 and later keep the busy
+handler with sqlite3_set_clientdata, which SQLite gained in 3.44. macOS 14 and
+15 come with 3.43, so there the library fails to load, whatever the deployment
+target says: the build links against the SDK's SQLite, which has the function.
+The other platforms build in the SQLite that this rusqlite bundles.
+
+diff --git a/Cargo.lock b/Cargo.lock
+index da49e92..58ad54c 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -2349,9 +2349,9 @@ dependencies = [
+ 
+ [[package]]
+ name = "libsqlite3-sys"
+-version = "0.40.0"
++version = "0.38.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "b06e69070b7e12262b0cd90832f0a7396f142a2b330181255562decf9f0c6215"
++checksum = "f1d20bef17f513b9b3004532233187769cd072d790971f4e4da0e346eb6401e8"
+ dependencies = [
+  "cc",
+  "pkg-config",
+@@ -4581,10 +4581,11 @@ checksum = "6c20b6793b5c2fa6553b250154b78d6d0db37e72700ae35fad9387a46f487c97"
+ 
+ [[package]]
+ name = "rsqlite-vfs"
+-version = "0.2.0"
++version = "0.1.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "353b74f9810d5b085b6c42c9d86a5f0fdb795553235cdd48753b32e3809d18a7"
++checksum = "c51c9ae4df8a7fba42103df5c621fa3c37eccf3a3c650879e90fc48b11cc192c"
+ dependencies = [
++ "hashbrown 0.16.1",
+  "thiserror 2.0.21",
+ ]
+ 
+@@ -4663,9 +4664,9 @@ dependencies = [
+ 
+ [[package]]
+ name = "rusqlite"
+-version = "0.42.0"
++version = "0.40.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "a4edff0039f148731aee2fd80f76dbfeb12d204ab3d1c544838d34e02151049b"
++checksum = "23f2a97da3e3873c73cb2a2e71b35c40ff95e0b1eefa8d72d8499a6928c3b5b3"
+ dependencies = [
+  "bitflags 2.13.2",
+  "fallible-iterator",
+@@ -5158,12 +5159,14 @@ dependencies = [
+ 
+ [[package]]
+ name = "sqlite-wasm-rs"
+-version = "0.6.3"
++version = "0.5.5"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "a6cd504cecbfe7eef649988840f9a6cb768d11085efec138f8e99f160632d867"
++checksum = "dc3efc0da82635d7e1ced0053bbbfa8c7ab9645d0bf36ceb4f7127bb85315d75"
+ dependencies = [
+  "cc",
++ "js-sys",
+  "rsqlite-vfs",
++ "wasm-bindgen",
+ ]
+ 
+ [[package]]
+diff --git a/Cargo.toml b/Cargo.toml
+index 96a5ced..6a60cb4 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -204,7 +204,7 @@ serde = { version = "1.0.229", features = ["derive", "rc"] }
+ # The same engine as the C++ core's vendored SQLite, built from source like it
+ # where the platform has none (crates/mln_storage). A range, because an app
+ # links only one sqlite3 and picks the rusqlite version for all its crates.
+-rusqlite = ">=0.39.0, <0.44"
++rusqlite = ">=0.39.0, <0.41"
+ # preserve_order: objects keep their members in document order, which the
+ # conversions of serde_json values (the C API's filters and expressions) and
+ # the order of their expression errors rely on.
